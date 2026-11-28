@@ -24,10 +24,24 @@ from app.security.passwords import (
     verify_password,
     verify_password_constant_time,
 )
+from app.security.sql_validator import (
+    ALLOWED_OPERATIONS,
+    DEFAULT_ALLOWED_FUNCTION_NAMES,
+    DEFAULT_MAX_SQL_LENGTH,
+    SQLRejectionReason,
+    SQLValidationResult,
+    hash_sql,
+    validate_sql,
+)
 
 __all__ = [
+    "ALLOWED_OPERATIONS",
+    "DEFAULT_ALLOWED_FUNCTION_NAMES",
+    "DEFAULT_MAX_SQL_LENGTH",
     "EncryptionError",
     "MIN_ADMIN_PASSWORD_LENGTH",
+    "SQLRejectionReason",
+    "SQLValidationResult",
     "TokenValidationError",
     "create_access_token",
     "decode_access_token",
@@ -36,10 +50,12 @@ __all__ = [
     "get_current_user",
     "get_current_user_and_claims",
     "hash_password",
+    "hash_sql",
     "is_token_revoked",
     "require_admin",
     "revoke_token",
     "validate_password_strength",
+    "validate_sql",
     "verify_password",
     "verify_password_constant_time",
 ]

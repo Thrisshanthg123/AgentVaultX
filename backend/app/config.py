@@ -82,6 +82,12 @@ class Settings(BaseSettings):
 
     SANDBOX_TIMEOUT_SECONDS: int = Field(default=5, ge=1, le=60)
     SANDBOX_TEMP_DIR: str = Field(default="./data/sandbox")
+    SQL_MAX_LENGTH: int = Field(
+        default=8192,
+        ge=64,
+        le=100000,
+        description="Maximum allowed SQL query character length accepted by the SQL validator",
+    )
 
     CORS_ORIGINS: str = Field(default="http://localhost:5173")
     RATE_LIMIT_DEFAULT: str = Field(default="100/minute")
