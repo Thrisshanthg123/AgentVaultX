@@ -88,6 +88,11 @@ class Settings(BaseSettings):
         le=100000,
         description="Maximum allowed SQL query character length accepted by the SQL validator",
     )
+    REFUND_APPROVAL_THRESHOLD: float = Field(
+        default=100.0,
+        gt=0.0,
+        description="Refund amount above which refund-agent UPDATE requires admin approval",
+    )
 
     CORS_ORIGINS: str = Field(default="http://localhost:5173")
     RATE_LIMIT_DEFAULT: str = Field(default="100/minute")

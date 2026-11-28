@@ -226,6 +226,8 @@ class SQLValidationResult:
     estimated_scope: Optional[str] = None
     touches_sensitive_tables: bool = False
     sensitive_tables: List[str] = field(default_factory=list)
+    bound_column_values: Dict[str, List[Any]] = field(default_factory=dict)
+    computed_write_columns: List[str] = field(default_factory=list)
     rejection_reason: Optional[SQLRejectionReason] = None
     normalized_sql: Optional[str] = None
     sql_hash: Optional[str] = None
@@ -256,6 +258,8 @@ class SQLValidationResult:
             "estimated_scope": self.estimated_scope,
             "touches_sensitive_tables": self.touches_sensitive_tables,
             "sensitive_tables": list(self.sensitive_tables),
+            "bound_column_values": {k: list(v) for k, v in self.bound_column_values.items()},
+            "computed_write_columns": list(self.computed_write_columns),
             "rejection_reason": (
                 self.rejection_reason.to_dict() if self.rejection_reason is not None else None
             ),
@@ -1036,6 +1040,167 @@ def _compute_where_and_scope(
     return False, "all rows"
 
 
+_SQLITE_CLAUSE_ORDER: Tuple[Tuple[type[exp.Expression], Tuple[str, ...]], ...] = (
+    (
+        exp.Select,
+        (
+            "with",
+            "distinct",
+            "expressions",
+            "from",
+            "joins",
+            "where",
+            "group",
+            "having",
+            "window",
+            "order",
+            "limit",
+            "offset",
+        ),
+    ),
+    (
+        exp.SetOperation,
+        ("with", "this", "expression", "order", "limit", "offset"),
+    ),
+    (
+        exp.Insert,
+        ("with", "this", "expression", "conflict", "where", "returning"),
+    ),
+    (
+        exp.Update,
+        ("with", "this", "expressions", "from", "joins", "where", "returning", "order", "limit"),
+    ),
+    (
+        exp.Delete,
+        ("with", "this", "tables", "using", "where", "returning", "order", "limit"),
+    ),
+)
+
+
+def _iter_placeholders_sql_order(node: exp.Expression) -> List[exp.Expression]:
+    """Return Placeholder and Parameter nodes in exact SQLite left-to-right lexical clause order."""
+    collected: List[exp.Expression] = []
+
+    def _visit(curr: Any) -> None:
+        if curr is None:
+            return
+        if isinstance(curr, list):
+            for item in curr:
+                _visit(item)
+            return
+        if not isinstance(curr, exp.Expression):
+            return
+        if isinstance(curr, (exp.Placeholder, exp.Parameter)):
+            collected.append(curr)
+            return
+
+        ordered_keys: Tuple[str, ...] = ()
+        for cls_type, keys in _SQLITE_CLAUSE_ORDER:
+            if isinstance(curr, cls_type):
+                ordered_keys = keys
+                break
+
+        visited_keys: Set[str] = set()
+        for key in ordered_keys:
+            visited_keys.add(key)
+            if key in curr.args:
+                _visit(curr.args[key])
+        for key, val in curr.args.items():
+            if key not in visited_keys:
+                _visit(val)
+
+    _visit(node)
+    return collected
+
+
+def _extract_bound_column_values(
+    root_stmt: exp.Expression,
+    params: ParamsType,
+) -> Tuple[Dict[str, List[Any]], List[str]]:
+    """Map column names to bound parameter values from AST assignments, VALUES tuples, and predicates."""
+    bound_values: Dict[str, List[Any]] = {}
+    computed_cols: List[str] = []
+    computed_seen: Set[str] = set()
+
+    placeholders = _iter_placeholders_sql_order(root_stmt)
+    ph_value_by_id: Dict[int, Any] = {}
+    pos_idx = 0
+
+    for ph in placeholders:
+        if isinstance(ph, exp.Placeholder) and ph.this is None:
+            if isinstance(params, Sequence) and not isinstance(params, (str, bytes)) and pos_idx < len(params):
+                ph_value_by_id[id(ph)] = params[pos_idx]
+                pos_idx += 1
+        else:
+            key = str(ph.name).strip()
+            if isinstance(params, Mapping) and key in params:
+                ph_value_by_id[id(ph)] = params[key]
+
+    def _record_value(col_name: str, val: Any) -> None:
+        norm = col_name.strip().lower()
+        if norm:
+            bound_values.setdefault(norm, []).append(val)
+
+    def _record_computed(col_name: str) -> None:
+        norm = col_name.strip().lower()
+        if norm and norm not in computed_seen:
+            computed_seen.add(norm)
+            computed_cols.append(norm)
+
+    def _unwrap_direct_placeholder(expr: Optional[exp.Expression]) -> Optional[exp.Expression]:
+        curr = expr
+        while isinstance(curr, (exp.Paren, exp.Cast, exp.TryCast)):
+            curr = curr.this
+        if isinstance(curr, (exp.Placeholder, exp.Parameter)):
+            return curr
+        return None
+
+    # 1. UPDATE ... SET col = ? / :param
+    for upd_node in root_stmt.find_all(exp.Update):
+        for assign in upd_node.expressions or []:
+            if isinstance(assign, exp.EQ) and isinstance(assign.this, exp.Column) and assign.this.name:
+                col_name = assign.this.name
+                rhs = assign.expression
+                direct_ph = _unwrap_direct_placeholder(rhs)
+                if direct_ph is not None and id(direct_ph) in ph_value_by_id:
+                    _record_value(col_name, ph_value_by_id[id(direct_ph)])
+                elif not isinstance(rhs, exp.Null):
+                    _record_computed(col_name)
+
+    # 2. INSERT INTO tbl (c1, c2) VALUES (?, ?)
+    if isinstance(root_stmt, exp.Insert) and isinstance(root_stmt.this, exp.Schema):
+        col_names = [
+            ident.name.strip().lower()
+            for ident in (root_stmt.this.expressions or [])
+            if isinstance(ident, (exp.Identifier, exp.Column)) and ident.name
+        ]
+        if isinstance(root_stmt.expression, exp.Values):
+            for tup in root_stmt.expression.expressions or []:
+                for idx, cell in enumerate(tup.expressions or []):
+                    if idx < len(col_names):
+                        direct_ph = _unwrap_direct_placeholder(cell)
+                        if direct_ph is not None and id(direct_ph) in ph_value_by_id:
+                            _record_value(col_names[idx], ph_value_by_id[id(direct_ph)])
+                        elif not isinstance(cell, exp.Null):
+                            _record_computed(col_names[idx])
+
+    # 3. Binary comparison predicates (e.g., WHERE amount > ?)
+    for pred in root_stmt.find_all((exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE)):
+        if pred.parent is not None and isinstance(pred.parent, exp.Update):
+            continue
+        left, right = pred.this, pred.expression
+        if isinstance(left, exp.Column) and left.name:
+            direct_ph = _unwrap_direct_placeholder(right)
+            if direct_ph is not None and id(direct_ph) in ph_value_by_id:
+                _record_value(left.name, ph_value_by_id[id(direct_ph)])
+        elif isinstance(right, exp.Column) and right.name:
+            direct_ph = _unwrap_direct_placeholder(left)
+            if direct_ph is not None and id(direct_ph) in ph_value_by_id:
+                _record_value(right.name, ph_value_by_id[id(direct_ph)])
+
+    return bound_values, computed_cols
+
+
 def validate_sql(
     sql: Any,
     params: ParamsType = None,
@@ -1354,6 +1519,7 @@ def validate_sql(
             sensitive_tables=sensitive_touched,
         )
 
+    bound_col_values, computed_write_cols = _extract_bound_column_values(root_stmt, params)
     normalized = root_stmt.sql(dialect=SQLITE_DIALECT)
 
     return SQLValidationResult(
@@ -1365,6 +1531,8 @@ def validate_sql(
         estimated_scope=estimated_scope,
         touches_sensitive_tables=touches_sensitive,
         sensitive_tables=sensitive_touched,
+        bound_column_values=bound_col_values,
+        computed_write_columns=computed_write_cols,
         rejection_reason=None,
         normalized_sql=normalized,
         sql_hash=sql_digest,

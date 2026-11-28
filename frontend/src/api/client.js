@@ -130,10 +130,18 @@ export function normalizeApiError(payload, status) {
   }
 
   if (typeof payload === 'string') {
+    if (/traceback \(most recent call last\)|file "|sqlalchemy\.|sqlite3\./i.test(payload)) {
+      return 'An unexpected server error occurred. Please try again.';
+    }
     return payload;
   }
 
   if (typeof payload.detail === 'string') {
+    if (
+      /traceback \(most recent call last\)|file "|sqlalchemy\.|sqlite3\./i.test(payload.detail)
+    ) {
+      return 'An unexpected server error occurred. Please try again.';
+    }
     return payload.detail;
   }
 
@@ -271,4 +279,53 @@ export const apiClient = {
     apiRequest(endpoint, { ...options, method: 'PATCH', body }),
   delete: (endpoint, options = {}) =>
     apiRequest(endpoint, { ...options, method: 'DELETE' }),
+};
+
+/**
+ * Serialize clean query string omitting undefined, null, and empty-string parameters.
+ */
+export function buildQueryString(params = {}) {
+  const search = new URLSearchParams();
+  for (const [key, val] of Object.entries(params)) {
+    if (val === undefined || val === null || val === '') {
+      continue;
+    }
+    search.set(key, String(val));
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : '';
+}
+
+/**
+ * Endpoint wrappers ONLY for routes verified to exist in `backend/app/routes/`.
+ */
+export const healthApi = {
+  check: () => apiClient.get('/health'),
+};
+
+export const databasesApi = {
+  list: ({ skip = 0, limit = 10 } = {}) =>
+    apiClient.get(`/api/databases${buildQueryString({ skip, limit })}`),
+  create: (payload) => apiClient.post('/api/databases', payload),
+  testConnection: (payload) => apiClient.post('/api/databases/test', payload),
+  remove: (databaseId) =>
+    apiClient.delete(`/api/databases/${encodeURIComponent(databaseId)}`),
+};
+
+export const policiesApi = {
+  list: ({ skip = 0, limit = 10, agent_id, database_connection_id, effect, is_active } = {}) =>
+    apiClient.get(
+      `/api/policies${buildQueryString({
+        skip,
+        limit,
+        agent_id,
+        database_connection_id,
+        effect,
+        is_active,
+      })}`
+    ),
+  create: (payload) => apiClient.post('/api/policies', payload),
+  update: (policyId, payload) =>
+    apiClient.put(`/api/policies/${encodeURIComponent(policyId)}`, payload),
+  remove: (policyId) => apiClient.delete(`/api/policies/${encodeURIComponent(policyId)}`),
 };

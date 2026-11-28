@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 
 from app.config import get_settings
-from app.routes import auth_router, databases_router, health_router
+from app.routes import auth_router, databases_router, health_router, policies_router
 from app.security.rate_limit import limiter
 
 logger = logging.getLogger("agentvaultx")
@@ -76,6 +76,7 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(auth_router)
     application.include_router(databases_router)
+    application.include_router(policies_router)
     return application
 
 

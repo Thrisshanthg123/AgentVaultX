@@ -9,6 +9,12 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
+from app.schemas.policy import (
+    PolicyCreate,
+    PolicyListResponse,
+    PolicyResponse,
+    PolicyUpdate,
+)
 
 
 class HealthResponse(BaseModel):
@@ -25,6 +31,10 @@ __all__ = [
     "HealthResponse",
     "LoginRequest",
     "LogoutResponse",
+    "PolicyCreate",
+    "PolicyListResponse",
+    "PolicyResponse",
+    "PolicyUpdate",
     "TokenResponse",
     "UserResponse",
 ]
