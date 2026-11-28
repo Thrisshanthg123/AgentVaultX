@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+:root {
+  /* Core Surfaces */
+  --avx-bg-main: #FFFFFF;
+  --avx-bg-subtle: #F8FAFC;
+  --avx-border: #E2E8F0;
+
+  /* Brand Yellow / Amber Accents (never used as yellow text on white) */
+  --avx-accent-primary: #F59E0B;
+  --avx-accent-hover: #D97706;
+  --avx-accent-soft: #FEF3C7;
+  --avx-accent-border: #FDE68A;
+
+  /* Typography */
+  --avx-text-heading: #0F172A;
+  --avx-text-body: #475569;
+  --avx-text-muted: #64748B;
+
+  /* Policy Decisions & Risk Semantics */
+  --avx-allow-bg: #ECFDF5;
+  --avx-allow-text: #065F46;
+  --avx-allow-border: #A7F3D0;
+
+  --avx-block-bg: #FEF2F2;
+  --avx-block-text: #991B1B;
+  --avx-block-border: #FECACA;
+
+  --avx-approval-bg: #FFFBEB;
+  --avx-approval-text: #92400E;
+  --avx-approval-border: #FDE68A;
+
+  --avx-critical-bg: #450A0A;
+  --avx-critical-text: #FEF2F2;
+  --avx-critical-border: #7F1D1D;
+}
+
+@theme {
+  --color-avx-main: var(--avx-bg-main);
+  --color-avx-subtle: var(--avx-bg-subtle);
+  --color-avx-border: var(--avx-border);
+
+  --color-avx-amber: var(--avx-accent-primary);
+  --color-avx-amber-hover: var(--avx-accent-hover);
+  --color-avx-amber-soft: var(--avx-accent-soft);
+  --color-avx-amber-border: var(--avx-accent-border);
+
+  --color-avx-heading: var(--avx-text-heading);
+  --color-avx-body: var(--avx-text-body);
+  --color-avx-muted: var(--avx-text-muted);
+
+  --color-decision-allow-bg: var(--avx-allow-bg);
+  --color-decision-allow-text: var(--avx-allow-text);
+  --color-decision-allow-border: var(--avx-allow-border);
+
+  --color-decision-block-bg: var(--avx-block-bg);
+  --color-decision-block-text: var(--avx-block-text);
+  --color-decision-block-border: var(--avx-block-border);
+
+  --color-decision-approval-bg: var(--avx-approval-bg);
+  --color-decision-approval-text: var(--avx-approval-text);
+  --color-decision-approval-border: var(--avx-approval-border);
+
+  --color-risk-critical-bg: var(--avx-critical-bg);
+  --color-risk-critical-text: var(--avx-critical-text);
+  --color-risk-critical-border: var(--avx-critical-border);
+}
+
+@keyframes avxFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-avx-fade-in {
+  animation: avxFadeIn 0.2s ease-out forwards;
+}
