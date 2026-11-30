@@ -748,11 +748,7 @@ describe('AgentVaultX Frontend Suite: Auth Guard, Dev Login, Shared Components, 
     const pendingRoutes = [
       ['/', 'Query Console'],
       ['/dashboard', 'Dashboard'],
-      ['/agents', 'Agents'],
-      ['/query-monitor', 'Query Monitor'],
       ['/sandbox', 'Sandbox'],
-      ['/audit-logs', 'Audit Logs'],
-      ['/approvals', 'Approval Center'],
     ];
 
     for (const [routePath, headingText] of pendingRoutes) {
@@ -761,10 +757,639 @@ describe('AgentVaultX Frontend Suite: Auth Guard, Dev Login, Shared Components, 
         await screen.findByRole('heading', { name: headingText })
       ).toBeInTheDocument();
       expect(screen.getByText('Under development')).toBeInTheDocument();
+      expect(screen.getByText(/Depends on Phase 8/i)).toBeInTheDocument();
       unmount();
     }
 
     expect(calledUrls.every((u) => u === '/api/auth/me')).toBe(true);
+  });
+
+  // -------------------------------------------------------------------------
+  // 5B. Agents Page (/agents): Loading, Error, Empty, Data, One-Time Key Modal, Edit, Toggle, Revoke/Rotate/Delete Confirmations
+  // -------------------------------------------------------------------------
+
+  it('Agents page handles loading, error+retry, empty, create (key modal shown once and purged), edit, enable/disable, and confirmed revoke/rotate/delete', async () => {
+    const user = userEvent.setup();
+    seedAuthenticatedAdmin();
+
+    let agentRecord = {
+      id: 1,
+      name: 'support-agent',
+      description: 'Order status assistant',
+      api_key_prefix: 'avx_sup123',
+      access_mode: 'read_only',
+      allowed_tables: ['orders', 'shipments'],
+      denied_tables: ['customers'],
+      database_connection_id: 1,
+      is_active: true,
+      revoked_at: null,
+      is_key_revoked: false,
+      created_at: '2026-11-29T09:00:00Z',
+      updated_at: '2026-11-29T09:00:00Z',
+    };
+
+    let listAttempt = 0;
+    let hasAgent = false;
+    const calls = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
+      const method = options.method || 'GET';
+      calls.push(`${method} ${url}`);
+
+      if (url === '/api/auth/me') {
+        return jsonResponse(ADMIN_PROFILE);
+      }
+
+      if (method === 'GET' && url.startsWith('/api/agents')) {
+        listAttempt += 1;
+        if (listAttempt === 1) {
+          return jsonResponse({ detail: 'Agent directory unavailable.' }, 503);
+        }
+        if (!hasAgent) {
+          return jsonResponse({ items: [], total: 0, skip: 0, limit: 10 });
+        }
+        return jsonResponse({ items: [agentRecord], total: 1, skip: 0, limit: 10 });
+      }
+
+      if (method === 'POST' && url === '/api/agents') {
+        const body = JSON.parse(options.body);
+        hasAgent = true;
+        agentRecord = {
+          ...agentRecord,
+          name: body.name,
+          description: body.description,
+          access_mode: body.access_mode,
+          allowed_tables: body.allowed_tables,
+          denied_tables: body.denied_tables,
+          database_connection_id: body.database_connection_id,
+          is_active: body.is_active,
+        };
+        return jsonResponse(
+          { ...agentRecord, api_key: 'avx_sup123_ONE_TIME_RAW_KEY_ALPHA' },
+          201
+        );
+      }
+
+      if (method === 'PATCH' && url === '/api/agents/1') {
+        const body = JSON.parse(options.body);
+        agentRecord = { ...agentRecord, ...body };
+        return jsonResponse(agentRecord, 200);
+      }
+
+      if (method === 'POST' && url === '/api/agents/1/revoke-key') {
+        agentRecord = {
+          ...agentRecord,
+          revoked_at: '2026-11-30T08:00:00Z',
+          is_key_revoked: true,
+        };
+        return jsonResponse(agentRecord, 200);
+      }
+
+      if (method === 'POST' && url === '/api/agents/1/rotate-key') {
+        agentRecord = {
+          ...agentRecord,
+          api_key_prefix: 'avx_rot999',
+          revoked_at: null,
+          is_key_revoked: false,
+        };
+        return jsonResponse(
+          { ...agentRecord, api_key: 'avx_rot999_ROTATED_SECRET_BETA' },
+          200
+        );
+      }
+
+      if (method === 'DELETE' && url === '/api/agents/1') {
+        hasAgent = false;
+        return jsonResponse({ message: "Agent 'support-agent' deleted." }, 200);
+      }
+
+      throw new Error(`Unexpected endpoint: ${method} ${url}`);
+    });
+
+    renderWithRouter(['/agents']);
+
+    // 1. Error + Retry
+    const errAlert = await screen.findByRole('alert');
+    expect(errAlert).toHaveTextContent(/Agent directory unavailable/i);
+    await user.click(within(errAlert).getByRole('button', { name: /Retry/i }));
+
+    // 2. Empty state
+    expect(await screen.findByText(/No AI agents registered/i)).toBeInTheDocument();
+
+    // 3. Create agent -> OneTimeSecretModal shows raw API key ONCE and purges on close
+    await user.click(screen.getAllByRole('button', { name: /Register Agent/i })[0]);
+    const createModal = await screen.findByRole('dialog', { name: /Register AI Agent/i });
+    await user.type(within(createModal).getByLabelText(/Agent Name/i), 'support-agent');
+    await user.type(within(createModal).getByLabelText(/Database ID/i), '1');
+    await user.type(
+      within(createModal).getByLabelText(/Allowed Tables/i),
+      'orders, shipments'
+    );
+    await user.type(within(createModal).getByLabelText(/Denied Tables/i), 'customers');
+    await user.click(within(createModal).getByRole('button', { name: /Create Agent/i }));
+
+    // Key modal appears once with warning and copy button
+    const keyEl = await screen.findByTestId('one-time-secret-value');
+    expect(keyEl).toHaveTextContent('avx_sup123_ONE_TIME_RAW_KEY_ALPHA');
+    expect(screen.getByText(/shown only once/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /I have copied this key/i }));
+    expect(
+      screen.queryByText('avx_sup123_ONE_TIME_RAW_KEY_ALPHA')
+    ).not.toBeInTheDocument();
+
+    // Data state shows prefix only, never full key
+    expect(await screen.findByText('support-agent')).toBeInTheDocument();
+    expect(screen.getByText(/avx_sup123/i)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/ONE_TIME_RAW_KEY_ALPHA/)
+    ).not.toBeInTheDocument();
+
+    // 4. Edit agent
+    await user.click(screen.getByRole('button', { name: /Edit agent support-agent/i }));
+    const editModal = await screen.findByRole('dialog', {
+      name: /Edit Agent: support-agent/i,
+    });
+    const descInput = within(editModal).getByLabelText(/Description/i);
+    await user.clear(descInput);
+    await user.type(descInput, 'Updated support assistant');
+    await user.click(within(editModal).getByRole('button', { name: /Save Changes/i }));
+    expect(await screen.findByText('Updated support assistant')).toBeInTheDocument();
+
+    // 5. Disable / Enable toggle
+    await user.click(
+      screen.getByRole('button', { name: /Disable agent support-agent/i })
+    );
+    expect(await screen.findByTestId('status-badge-inactive')).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: /Enable agent support-agent/i })
+    );
+    expect(await screen.findByTestId('status-badge-active')).toBeInTheDocument();
+
+    // 6. Revoke Key requires confirmation (Cancel does nothing; Confirm revokes)
+    await user.click(
+      screen.getByRole('button', { name: /Revoke key for support-agent/i })
+    );
+    const revokeModal = await screen.findByRole('dialog', {
+      name: /Revoke Agent API Key/i,
+    });
+    expect(calls).not.toContain('POST /api/agents/1/revoke-key');
+    await user.click(within(revokeModal).getByRole('button', { name: /Cancel/i }));
+    expect(calls).not.toContain('POST /api/agents/1/revoke-key');
+
+    await user.click(
+      screen.getByRole('button', { name: /Revoke key for support-agent/i })
+    );
+    const revokeModal2 = await screen.findByRole('dialog', {
+      name: /Revoke Agent API Key/i,
+    });
+    await user.click(within(revokeModal2).getByRole('button', { name: /Revoke Key/i }));
+    expect(await screen.findByText('KEY REVOKED')).toBeInTheDocument();
+    expect(calls).toContain('POST /api/agents/1/revoke-key');
+
+    // 7. Rotate Key requires confirmation and displays rotated key ONCE
+    await user.click(
+      screen.getByRole('button', { name: /Rotate key for support-agent/i })
+    );
+    const rotateModal = await screen.findByRole('dialog', {
+      name: /Rotate Agent API Key/i,
+    });
+    await user.click(within(rotateModal).getByRole('button', { name: /Rotate Key/i }));
+    expect(await screen.findByTestId('one-time-secret-value')).toHaveTextContent(
+      'avx_rot999_ROTATED_SECRET_BETA'
+    );
+    await user.click(screen.getByRole('button', { name: /I have copied this key/i }));
+    expect(screen.queryByText('avx_rot999_ROTATED_SECRET_BETA')).not.toBeInTheDocument();
+
+    // 8. Delete agent requires confirmation
+    await user.click(
+      screen.getByRole('button', { name: /Delete agent support-agent/i })
+    );
+    const delModal = await screen.findByRole('dialog', { name: /Delete Agent/i });
+    await user.click(within(delModal).getByRole('button', { name: /Delete Agent/i }));
+    expect(await screen.findByText(/No AI agents registered/i)).toBeInTheDocument();
+    expect(calls).toContain('DELETE /api/agents/1');
+  });
+
+  // -------------------------------------------------------------------------
+  // 5C. Query Monitor Page (/query-monitor): Loading, Error, Empty, Data, Filters & Detail Drawer
+  // -------------------------------------------------------------------------
+
+  it('Query Monitor page handles loading, error+retry, empty, filters, and detail drawer inspection', async () => {
+    const user = userEvent.setup();
+    seedAuthenticatedAdmin();
+
+    const sampleQuery = {
+      id: 42,
+      agent_id: 1,
+      agent_name: 'support-agent',
+      database_connection_id: 1,
+      database_name: 'delivery-demo',
+      raw_sql: 'SELECT id, email FROM customers WHERE id = 10;',
+      normalized_sql: 'SELECT id, email FROM customers WHERE id = 10',
+      operation_type: 'SELECT',
+      tables_accessed: ['customers'],
+      touches_sensitive_table: true,
+      parameters: {},
+      decision: 'BLOCK',
+      triggered_policy_id: 3,
+      triggered_policy_name: 'support-block-sensitive-pii',
+      decision_reason: 'Agent support-agent is denied access to sensitive table customers.',
+      risk_score: 75,
+      risk_category: 'HIGH',
+      risk_rules_triggered: ['SENSITIVE_TABLE_ACCESS (+45)', 'DENIED_TABLE (+30)'],
+      risk_explanation: 'Query references sensitive customer PII table.',
+      execution_status: 'BLOCKED',
+      created_at: '2026-11-30T06:30:00Z',
+      executed_at: null,
+    };
+
+    let attempt = 0;
+    const queryUrls = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
+      const method = options.method || 'GET';
+      queryUrls.push(`${method} ${url}`);
+
+      if (url === '/api/auth/me') {
+        return jsonResponse(ADMIN_PROFILE);
+      }
+      if (method === 'GET' && url.startsWith('/api/queries')) {
+        attempt += 1;
+        if (attempt === 1) {
+          return jsonResponse({ detail: 'Query history service timeout.' }, 503);
+        }
+        if (attempt === 2) {
+          return jsonResponse({ items: [], total: 0, skip: 0, limit: 10 });
+        }
+        return jsonResponse({ items: [sampleQuery], total: 1, skip: 0, limit: 10 });
+      }
+      throw new Error(`Unexpected endpoint: ${method} ${url}`);
+    });
+
+    renderWithRouter(['/query-monitor']);
+
+    // 1. Error + Retry
+    const errAlert = await screen.findByRole('alert');
+    expect(errAlert).toHaveTextContent(/Query history service timeout/i);
+    await user.click(within(errAlert).getByRole('button', { name: /Retry/i }));
+
+    // 2. Empty state
+    expect(await screen.findByText(/No evaluated queries found/i)).toBeInTheDocument();
+
+    // 3. Apply filters -> loads data state and sends filter query params
+    await user.selectOptions(screen.getByLabelText(/^Decision$/i), 'BLOCK');
+    await user.selectOptions(screen.getByLabelText(/Risk Level/i), 'HIGH');
+    await user.type(screen.getByLabelText(/^Agent$/i), 'support-agent');
+
+    expect(await screen.findByText('support-agent')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        queryUrls.some(
+          (u) =>
+            u.includes('/api/queries?') &&
+            u.includes('agent=support-agent') &&
+            u.includes('decision=BLOCK') &&
+            u.includes('risk=HIGH')
+        )
+      ).toBe(true);
+    });
+
+    // 4. Open DetailDrawer and verify full SQL, tables, triggering policy, reason, risk rules & timestamps
+    await user.click(screen.getByRole('button', { name: /Inspect query #42/i }));
+    const drawer = await screen.findByRole('dialog', { name: /Query Request #42/i });
+    expect(within(drawer).getByTestId('query-drawer-sql')).toHaveTextContent(
+      'SELECT id, email FROM customers WHERE id = 10;'
+    );
+    expect(within(drawer).getByText('customers')).toBeInTheDocument();
+    expect(within(drawer).getByTestId('query-drawer-policy')).toHaveTextContent(
+      'support-block-sensitive-pii'
+    );
+    expect(within(drawer).getByTestId('query-drawer-reason')).toHaveTextContent(
+      /denied access to sensitive table customers/i
+    );
+    expect(within(drawer).getByTestId('query-drawer-risk-rules')).toHaveTextContent(
+      'SENSITIVE_TABLE_ACCESS (+45)'
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // 5D. Audit Logs Page (/audit-logs): Loading, Error, Empty, Paginated Table, Filters & Detail Drawer
+  // -------------------------------------------------------------------------
+
+  it('Audit Logs page handles loading, error+retry, empty, filters, pagination, and detail drawer without an export button', async () => {
+    const user = userEvent.setup();
+    seedAuthenticatedAdmin();
+
+    const auditItem = {
+      id: 101,
+      event_type: 'QUERY_BLOCKED',
+      actor_type: 'agent',
+      agent_id: 1,
+      agent_name: 'support-agent',
+      user_id: null,
+      database_connection_id: 1,
+      query_request_id: 42,
+      policy_id: 3,
+      sql_statement: 'DELETE FROM orders;',
+      decision: 'BLOCK',
+      risk_score: 95,
+      risk_category: 'CRITICAL',
+      reason: 'Blocked destructive DELETE without WHERE clause.',
+      details: { missing_where: true },
+      ip_address: '127.0.0.1',
+      created_at: '2026-11-30T07:00:00Z',
+    };
+
+    let attempt = 0;
+    const auditUrls = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
+      const method = options.method || 'GET';
+      auditUrls.push(`${method} ${url}`);
+
+      if (url === '/api/auth/me') {
+        return jsonResponse(ADMIN_PROFILE);
+      }
+      if (method === 'GET' && url.startsWith('/api/audit-logs')) {
+        attempt += 1;
+        if (attempt === 1) {
+          return jsonResponse({ detail: 'Audit log store unreachable.' }, 503);
+        }
+        if (attempt === 2) {
+          return jsonResponse({ items: [], total: 0, skip: 0, limit: 10 });
+        }
+        return jsonResponse({
+          items: [auditItem],
+          total: 14,
+          skip: url.includes('skip=10') ? 10 : 0,
+          limit: 10,
+        });
+      }
+      throw new Error(`Unexpected endpoint: ${method} ${url}`);
+    });
+
+    renderWithRouter(['/audit-logs']);
+
+    // No export button since no export endpoint exists
+    expect(screen.queryByRole('button', { name: /export/i })).not.toBeInTheDocument();
+
+    // 1. Error + Retry
+    const errAlert = await screen.findByRole('alert');
+    expect(errAlert).toHaveTextContent(/Audit log store unreachable/i);
+    await user.click(within(errAlert).getByRole('button', { name: /Retry/i }));
+
+    // 2. Empty state
+    expect(await screen.findByText(/No audit log entries found/i)).toBeInTheDocument();
+
+    // 3. Filter triggers data load
+    await user.selectOptions(screen.getByLabelText(/^Decision$/i), 'BLOCK');
+    expect(await screen.findByText('QUERY_BLOCKED')).toBeInTheDocument();
+
+    // 4. Pagination Next sends skip=10
+    await user.click(screen.getByRole('button', { name: /Next/i }));
+    await waitFor(() => {
+      expect(
+        auditUrls.some(
+          (u) => u.includes('/api/audit-logs?') && u.includes('skip=10') && u.includes('decision=BLOCK')
+        )
+      ).toBe(true);
+    });
+
+    // 5. Detail drawer
+    await user.click(screen.getByRole('button', { name: /Inspect audit log #101/i }));
+    const drawer = await screen.findByRole('dialog', { name: /Audit Event #101/i });
+    expect(within(drawer).getByTestId('audit-drawer-reason')).toHaveTextContent(
+      /Blocked destructive DELETE without WHERE clause/i
+    );
+    expect(within(drawer).getByText('DELETE FROM orders;')).toBeInTheDocument();
+    expect(within(drawer).getByTestId('audit-drawer-details')).toHaveTextContent(
+      /"missing_where": true/
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // 5E. Approval Center Page (/approvals): Tabs, Loading, Error, Empty, Exact SQL, Confirm Approve & Confirm Reject + Refresh
+  // -------------------------------------------------------------------------
+
+  it('Approval Center page supports Pending/Approved/Rejected/Expired tabs, shows exact SQL, confirms approve & reject with optional note, and refreshes after each action', async () => {
+    const user = userEvent.setup();
+    seedAuthenticatedAdmin();
+
+    const exactSql1 = 'UPDATE refunds SET status = ?, amount = ? WHERE id = ?;';
+    const exactSql2 = 'INSERT INTO refunds (order_id, amount, reason) VALUES (?, ?, ?);';
+
+    let approvalsStore = [
+      {
+        id: 11,
+        query_request_id: 201,
+        agent_id: 2,
+        agent_name: 'refund-agent',
+        database_connection_id: 1,
+        database_name: 'delivery-demo',
+        triggered_policy_id: 7,
+        triggered_policy_name: 'refund-high-amount-approval',
+        status: 'PENDING',
+        raw_sql: exactSql1,
+        normalized_sql: exactSql1,
+        operation_type: 'UPDATE',
+        tables_accessed: ['refunds'],
+        parameters: { '1': 'approved', '2': 250, '3': 5 },
+        sql_params_hash: 'abc123hash',
+        risk_score: 55,
+        risk_category: 'MEDIUM',
+        risk_rules_triggered: ['HIGH_VALUE_MUTATION'],
+        reason: 'Refund amount 250 exceeds automatic threshold 100.',
+        reviewed_by_user_id: null,
+        reviewed_by_username: null,
+        review_comment: null,
+        execution_status: 'PENDING_APPROVAL',
+        created_at: '2026-11-30T08:00:00Z',
+        expires_at: '2026-11-30T08:30:00Z',
+        reviewed_at: null,
+        executed_at: null,
+      },
+      {
+        id: 12,
+        query_request_id: 202,
+        agent_id: 2,
+        agent_name: 'refund-agent',
+        database_connection_id: 1,
+        database_name: 'delivery-demo',
+        triggered_policy_id: 7,
+        triggered_policy_name: 'refund-high-amount-approval',
+        status: 'PENDING',
+        raw_sql: exactSql2,
+        normalized_sql: exactSql2,
+        operation_type: 'INSERT',
+        tables_accessed: ['refunds'],
+        parameters: {},
+        sql_params_hash: 'def456hash',
+        risk_score: 60,
+        risk_category: 'HIGH',
+        risk_rules_triggered: ['HIGH_VALUE_MUTATION'],
+        reason: 'Manual verification required for large refund insert.',
+        reviewed_by_user_id: null,
+        reviewed_by_username: null,
+        review_comment: null,
+        execution_status: 'PENDING_APPROVAL',
+        created_at: '2026-11-30T08:05:00Z',
+        expires_at: '2026-11-30T08:35:00Z',
+        reviewed_at: null,
+        executed_at: null,
+      },
+    ];
+
+    let listAttempt = 0;
+    const approvalCalls = [];
+    const submittedBodies = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
+      const method = options.method || 'GET';
+      approvalCalls.push(`${method} ${url}`);
+
+      if (url === '/api/auth/me') {
+        return jsonResponse(ADMIN_PROFILE);
+      }
+
+      if (method === 'GET' && url.startsWith('/api/approvals')) {
+        listAttempt += 1;
+        if (listAttempt === 1) {
+          return jsonResponse({ detail: 'Approval queue read failed.' }, 503);
+        }
+        const parsed = new URL(url, 'http://localhost');
+        const statusParam = parsed.searchParams.get('status') || 'PENDING';
+        const filtered = approvalsStore.filter((item) => item.status === statusParam);
+        return jsonResponse({
+          items: filtered,
+          total: filtered.length,
+          skip: 0,
+          limit: 10,
+        });
+      }
+
+      if (method === 'POST' && url === '/api/approvals/11/approve') {
+        const body = JSON.parse(options.body);
+        submittedBodies.push({ action: 'approve', body });
+        approvalsStore = approvalsStore.map((item) =>
+          item.id === 11
+            ? {
+                ...item,
+                status: 'APPROVED',
+                review_comment: body.note,
+                reviewed_by_username: 'vault_admin',
+                execution_status: 'EXECUTED',
+                reviewed_at: '2026-11-30T08:10:00Z',
+                executed_at: '2026-11-30T08:10:01Z',
+              }
+            : item
+        );
+        return jsonResponse(approvalsStore.find((i) => i.id === 11), 200);
+      }
+
+      if (method === 'POST' && url === '/api/approvals/12/reject') {
+        const body = JSON.parse(options.body);
+        submittedBodies.push({ action: 'reject', body });
+        approvalsStore = approvalsStore.map((item) =>
+          item.id === 12
+            ? {
+                ...item,
+                status: 'REJECTED',
+                review_comment: body.note,
+                reviewed_by_username: 'vault_admin',
+                execution_status: 'REJECTED',
+                reviewed_at: '2026-11-30T08:12:00Z',
+              }
+            : item
+        );
+        return jsonResponse(approvalsStore.find((i) => i.id === 12), 200);
+      }
+
+      throw new Error(`Unexpected endpoint: ${method} ${url}`);
+    });
+
+    renderWithRouter(['/approvals']);
+
+    // 1. Error + Retry
+    const errAlert = await screen.findByRole('alert');
+    expect(errAlert).toHaveTextContent(/Approval queue read failed/i);
+    await user.click(within(errAlert).getByRole('button', { name: /Retry/i }));
+
+    // 2. Pending tab shows exact SQL statements before any action
+    expect(await screen.findByTestId('approval-row-sql-11')).toHaveTextContent(exactSql1);
+    expect(screen.getByTestId('approval-row-sql-12')).toHaveTextContent(exactSql2);
+
+    // 3. Approve requires confirmation dialog with exact SQL + optional note, then refreshes Pending list
+    await user.click(screen.getByRole('button', { name: /Approve request #11/i }));
+    const approveDialog = await screen.findByRole('dialog', {
+      name: /Approve Request #11/i,
+    });
+    expect(within(approveDialog).getByText(exactSql1)).toBeInTheDocument();
+    expect(approvalCalls).not.toContain('POST /api/approvals/11/approve');
+
+    // Cancel does not approve
+    await user.click(within(approveDialog).getByRole('button', { name: /Cancel/i }));
+    expect(approvalCalls).not.toContain('POST /api/approvals/11/approve');
+
+    // Re-open, enter optional note, confirm approve
+    await user.click(screen.getByRole('button', { name: /Approve request #11/i }));
+    const approveDialog2 = await screen.findByRole('dialog', {
+      name: /Approve Request #11/i,
+    });
+    await user.type(
+      within(approveDialog2).getByLabelText(/Review Note/i),
+      'Verified customer ticket #880'
+    );
+    await user.click(
+      within(approveDialog2).getByRole('button', { name: /Confirm Approve/i })
+    );
+
+    await waitFor(() => {
+      expect(approvalCalls).toContain('POST /api/approvals/11/approve');
+      // Refreshed Pending tab: #11 is no longer in Pending
+      expect(screen.queryByTestId('approval-row-sql-11')).not.toBeInTheDocument();
+    });
+    expect(submittedBodies[0]).toEqual({
+      action: 'approve',
+      body: { note: 'Verified customer ticket #880', expected_sql: exactSql1 },
+    });
+
+    // 4. Reject #12 requires confirmation dialog with exact SQL + optional note, then refreshes Pending -> empty state
+    await user.click(screen.getByRole('button', { name: /Reject request #12/i }));
+    const rejectDialog = await screen.findByRole('dialog', {
+      name: /Reject Request #12/i,
+    });
+    expect(within(rejectDialog).getByText(exactSql2)).toBeInTheDocument();
+    await user.type(
+      within(rejectDialog).getByLabelText(/Review Note/i),
+      'Duplicate refund request'
+    );
+    await user.click(
+      within(rejectDialog).getByRole('button', { name: /Confirm Reject/i })
+    );
+
+    // Pending tab refreshes to empty state
+    expect(
+      await screen.findByText(/No pending approval requests/i)
+    ).toBeInTheDocument();
+    expect(submittedBodies[1]).toEqual({
+      action: 'reject',
+      body: { note: 'Duplicate refund request', expected_sql: exactSql2 },
+    });
+
+    // 5. Switch across Approved, Rejected, and Expired tabs
+    await user.click(screen.getByRole('tab', { name: 'Approved' }));
+    expect(await screen.findByTestId('approval-row-sql-11')).toHaveTextContent(exactSql1);
+    expect(screen.getByText(/Verified customer ticket #880/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Rejected' }));
+    expect(await screen.findByTestId('approval-row-sql-12')).toHaveTextContent(exactSql2);
+    expect(screen.getByText(/Duplicate refund request/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Expired' }));
+    expect(
+      await screen.findByText(/No expired approval requests/i)
+    ).toBeInTheDocument();
   });
 
   // -------------------------------------------------------------------------

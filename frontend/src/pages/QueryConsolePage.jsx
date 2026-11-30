@@ -5,8 +5,8 @@ import { THEME } from '../theme';
 
 /**
  * Query Console page.
- * POST /api/queries (Phase 6) does not exist yet in backend/app/routes, so this page
- * renders only its header, an "Under development" badge, and one line naming Phase 6.
+ * Admin interactive query simulation (/api/sandbox) does not exist yet in backend/app/routes,
+ * so this page renders only its header, an "Under development" badge, and one line naming Phase 8.
  */
 export function QueryConsolePage() {
   return (
@@ -24,7 +24,7 @@ export function QueryConsolePage() {
       <div className="max-w-3xl mx-auto px-6 py-10 animate-avx-fade-in">
         <Card variant="subtle" className="p-6">
           <p className={`text-sm ${THEME.text.body}`}>
-            Depends on Phase 6 backend agent query evaluation routes (/api/queries).
+            Depends on Phase 8 isolated sandbox query simulation routes (/api/sandbox).
           </p>
         </Card>
       </div>

@@ -3,8 +3,12 @@ import { Construction } from 'lucide-react';
 import { Card } from '../components/ui';
 import { THEME } from '../theme';
 
+export { AgentsPage } from './AgentsPage';
+export { ApprovalsPage } from './ApprovalsPage';
+export { AuditLogsPage } from './AuditLogsPage';
 export { DatabasesPage } from './DatabasesPage';
 export { PoliciesPage } from './PoliciesPage';
+export { QueryMonitorPage } from './QueryMonitorPage';
 export { SettingsPage } from './SettingsPage';
 
 /**
@@ -38,25 +42,7 @@ export function DashboardPage() {
   return (
     <PendingPhasePage
       title="Dashboard"
-      phaseLine="Depends on Phase 9–10 backend telemetry routes (/api/dashboard/stats, /api/dashboard/activity, /api/dashboard/security-events)."
-    />
-  );
-}
-
-export function AgentsPage() {
-  return (
-    <PendingPhasePage
-      title="Agents"
-      phaseLine="Depends on Phase 6 backend agent management and API key routes (/api/agents)."
-    />
-  );
-}
-
-export function QueryMonitorPage() {
-  return (
-    <PendingPhasePage
-      title="Query Monitor"
-      phaseLine="Depends on Phase 6 backend query evaluation and history routes (/api/queries)."
+      phaseLine="Depends on Phase 8 backend telemetry routes (/api/dashboard/stats, /api/dashboard/activity, /api/dashboard/security-events)."
     />
   );
 }
@@ -66,24 +52,6 @@ export function SandboxPage() {
     <PendingPhasePage
       title="Sandbox"
       phaseLine="Depends on Phase 8 isolated SQLite backup sandbox routes (/api/sandbox)."
-    />
-  );
-}
-
-export function AuditLogsPage() {
-  return (
-    <PendingPhasePage
-      title="Audit Logs"
-      phaseLine="Depends on Phase 6 backend audit log query routes (/api/audit-logs)."
-    />
-  );
-}
-
-export function ApprovalsPage() {
-  return (
-    <PendingPhasePage
-      title="Approval Center"
-      phaseLine="Depends on Phase 7 backend-enforced approval workflow routes (/api/approvals)."
     />
   );
 }

@@ -57,7 +57,13 @@ export const THEME = {
       'bg-[var(--avx-allow-bg)] text-[var(--avx-allow-text)] border-[var(--avx-allow-border)]',
     APPROVED:
       'bg-[var(--avx-allow-bg)] text-[var(--avx-allow-text)] border-[var(--avx-allow-border)]',
+    EXECUTED:
+      'bg-[var(--avx-allow-bg)] text-[var(--avx-allow-text)] border-[var(--avx-allow-border)]',
+    KEY_ACTIVE:
+      'bg-[var(--avx-allow-bg)] text-[var(--avx-allow-text)] border-[var(--avx-allow-border)]',
     PENDING:
+      'bg-[var(--avx-approval-bg)] text-[var(--avx-approval-text)] border-[var(--avx-approval-border)]',
+    PENDING_APPROVAL:
       'bg-[var(--avx-approval-bg)] text-[var(--avx-approval-text)] border-[var(--avx-approval-border)]',
     SIMULATED:
       'bg-[var(--avx-approval-bg)] text-[var(--avx-approval-text)] border-[var(--avx-approval-border)]',
@@ -66,6 +72,10 @@ export const THEME = {
     REVOKED:
       'bg-[var(--avx-block-bg)] text-[var(--avx-block-text)] border-[var(--avx-block-border)]',
     REJECTED:
+      'bg-[var(--avx-block-bg)] text-[var(--avx-block-text)] border-[var(--avx-block-border)]',
+    BLOCKED:
+      'bg-[var(--avx-block-bg)] text-[var(--avx-block-text)] border-[var(--avx-block-border)]',
+    EXECUTION_FAILED:
       'bg-[var(--avx-block-bg)] text-[var(--avx-block-text)] border-[var(--avx-block-border)]',
     UNREACHABLE:
       'bg-[var(--avx-block-bg)] text-[var(--avx-block-text)] border-[var(--avx-block-border)]',

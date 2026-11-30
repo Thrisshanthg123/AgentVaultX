@@ -365,3 +365,100 @@ export const policiesApi = {
     apiClient.put(`/api/policies/${encodeURIComponent(policyId)}`, payload),
   remove: (policyId) => apiClient.delete(`/api/policies/${encodeURIComponent(policyId)}`),
 };
+
+export const agentsApi = {
+  list: ({ skip = 0, limit = 10, is_active, database_connection_id } = {}) =>
+    apiClient.get(
+      `/api/agents${buildQueryString({
+        skip,
+        limit,
+        is_active,
+        database_connection_id,
+      })}`
+    ),
+  get: (agentId) => apiClient.get(`/api/agents/${encodeURIComponent(agentId)}`),
+  create: (payload) => apiClient.post('/api/agents', payload),
+  update: (agentId, payload) =>
+    apiClient.patch(`/api/agents/${encodeURIComponent(agentId)}`, payload),
+  revokeKey: (agentId) =>
+    apiClient.post(`/api/agents/${encodeURIComponent(agentId)}/revoke-key`, {}),
+  rotateKey: (agentId) =>
+    apiClient.post(`/api/agents/${encodeURIComponent(agentId)}/rotate-key`, {}),
+  remove: (agentId) => apiClient.delete(`/api/agents/${encodeURIComponent(agentId)}`),
+};
+
+export const queriesApi = {
+  list: ({
+    skip = 0,
+    limit = 10,
+    agent_id,
+    agent,
+    decision,
+    risk,
+    execution_status,
+    start_date,
+    end_date,
+  } = {}) =>
+    apiClient.get(
+      `/api/queries${buildQueryString({
+        skip,
+        limit,
+        agent_id,
+        agent,
+        decision,
+        risk,
+        execution_status,
+        start_date,
+        end_date,
+      })}`
+    ),
+  get: (queryId) => apiClient.get(`/api/queries/${encodeURIComponent(queryId)}`),
+};
+
+export const auditLogsApi = {
+  list: ({
+    skip = 0,
+    limit = 10,
+    agent_id,
+    agent,
+    decision,
+    risk,
+    event_type,
+    actor_type,
+    start_date,
+    end_date,
+  } = {}) =>
+    apiClient.get(
+      `/api/audit-logs${buildQueryString({
+        skip,
+        limit,
+        agent_id,
+        agent,
+        decision,
+        risk,
+        event_type,
+        actor_type,
+        start_date,
+        end_date,
+      })}`
+    ),
+  get: (auditId) => apiClient.get(`/api/audit-logs/${encodeURIComponent(auditId)}`),
+};
+
+export const approvalsApi = {
+  list: ({ skip = 0, limit = 10, status, agent_id, agent } = {}) =>
+    apiClient.get(
+      `/api/approvals${buildQueryString({
+        skip,
+        limit,
+        status,
+        agent_id,
+        agent,
+      })}`
+    ),
+  get: (approvalId) => apiClient.get(`/api/approvals/${encodeURIComponent(approvalId)}`),
+  approve: (approvalId, payload = {}) =>
+    apiClient.post(`/api/approvals/${encodeURIComponent(approvalId)}/approve`, payload),
+  reject: (approvalId, payload = {}) =>
+    apiClient.post(`/api/approvals/${encodeURIComponent(approvalId)}/reject`, payload),
+};
