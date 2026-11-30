@@ -20,6 +20,7 @@ os.environ.setdefault("ACCESS_TOKEN_EXPIRE_MINUTES", "60")
 os.environ.setdefault("WEBAUTHN_RP_ID", "localhost")
 os.environ.setdefault("WEBAUTHN_RP_NAME", "AgentVaultX")
 os.environ.setdefault("WEBAUTHN_ORIGIN", "http://localhost:5173")
+os.environ.setdefault("DEV_AUTO_LOGIN", "false")
 os.environ.setdefault("ENCRYPTION_KEY", "dGVzdF9vbmx5X2Zlcm5ldF9rZXlfMzJfYnl0ZXNfbG9uZ18=")
 
 from app.config import get_settings  # noqa: E402
@@ -45,6 +46,9 @@ def temp_db_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator
     monkeypatch.setenv("WEBAUTHN_RP_ID", "localhost")
     monkeypatch.setenv("WEBAUTHN_RP_NAME", "AgentVaultX")
     monkeypatch.setenv("WEBAUTHN_ORIGIN", "http://localhost:5173")
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("DEV_AUTO_LOGIN", "false")
+    monkeypatch.setenv("APPROVAL_EXPIRY_MINUTES", "30")
     monkeypatch.setenv("KEEP_SIGNED_IN_DAYS", "7")
     # Emergency password login is OFF by default in production; tests that exercise the
     # legacy path run with it enabled, and a dedicated test asserts the disabled behavior.
@@ -82,5 +86,5 @@ def db_session(temp_db_engine: Engine) -> Generator[Session, None, None]:
 def client(temp_db_engine: Engine) -> Generator[TestClient, None, None]:
     """Yield a FastAPI TestClient wired to the isolated temporary test database."""
     app = create_app()
-    with TestClient(app) as test_client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as test_client:
         yield test_client

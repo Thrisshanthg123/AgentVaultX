@@ -11,7 +11,16 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 
 from app.config import get_settings
-from app.routes import auth_router, databases_router, health_router, policies_router
+from app.routes import (
+    agents_router,
+    approvals_router,
+    audit_logs_router,
+    auth_router,
+    databases_router,
+    health_router,
+    policies_router,
+    queries_router,
+)
 from app.security.rate_limit import limiter
 
 logger = logging.getLogger("agentvaultx")
@@ -26,6 +35,11 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 def create_app() -> FastAPI:
     """Create and configure the AgentVaultX FastAPI instance."""
     settings = get_settings()
+    if settings.DEV_AUTO_LOGIN and settings.APP_ENV.strip() != "development":
+        raise RuntimeError(
+            "Application refuses to start when DEV_AUTO_LOGIN=true while "
+            "APP_ENV is not 'development'."
+        )
 
     application = FastAPI(
         title=settings.APP_NAME,
@@ -75,8 +89,12 @@ def create_app() -> FastAPI:
 
     application.include_router(health_router)
     application.include_router(auth_router)
+    application.include_router(agents_router)
     application.include_router(databases_router)
     application.include_router(policies_router)
+    application.include_router(queries_router)
+    application.include_router(approvals_router)
+    application.include_router(audit_logs_router)
     return application
 
 

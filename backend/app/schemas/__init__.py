@@ -3,7 +3,21 @@
 from datetime import datetime
 from pydantic import BaseModel, Field
 
+from app.schemas.agent import (
+    AgentCreate,
+    AgentCreatedResponse,
+    AgentListResponse,
+    AgentResponse,
+    AgentUpdate,
+)
+from app.schemas.approval import (
+    ApprovalActionRequest,
+    ApprovalListResponse,
+    ApprovalResponse,
+)
+from app.schemas.audit_log import AuditLogListResponse, AuditLogResponse
 from app.schemas.auth import (
+    AuthMethodsResponse,
     LoginRequest,
     LogoutResponse,
     TokenResponse,
@@ -14,6 +28,14 @@ from app.schemas.policy import (
     PolicyListResponse,
     PolicyResponse,
     PolicyUpdate,
+)
+from app.schemas.query import (
+    AgentQueryStatusResponse,
+    QueryEvaluateRequest,
+    QueryEvaluateResponse,
+    QueryRequestListResponse,
+    QueryRequestResponse,
+    TriggeredRiskRuleSchema,
 )
 
 
@@ -28,6 +50,18 @@ class HealthResponse(BaseModel):
 
 
 __all__ = [
+    "AgentCreate",
+    "AgentCreatedResponse",
+    "AgentListResponse",
+    "AgentQueryStatusResponse",
+    "AgentResponse",
+    "AgentUpdate",
+    "ApprovalActionRequest",
+    "ApprovalListResponse",
+    "ApprovalResponse",
+    "AuditLogListResponse",
+    "AuditLogResponse",
+    "AuthMethodsResponse",
     "HealthResponse",
     "LoginRequest",
     "LogoutResponse",
@@ -35,6 +69,11 @@ __all__ = [
     "PolicyListResponse",
     "PolicyResponse",
     "PolicyUpdate",
+    "QueryEvaluateRequest",
+    "QueryEvaluateResponse",
+    "QueryRequestListResponse",
+    "QueryRequestResponse",
     "TokenResponse",
+    "TriggeredRiskRuleSchema",
     "UserResponse",
 ]

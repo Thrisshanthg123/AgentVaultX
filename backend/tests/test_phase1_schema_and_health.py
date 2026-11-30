@@ -60,6 +60,7 @@ def test_settings_load_from_environment_variables(monkeypatch: pytest.MonkeyPatc
     """Settings load strictly from environment variables."""
     monkeypatch.setenv("APP_NAME", "AgentVaultX-Test")
     monkeypatch.setenv("APP_ENV", "testing")
+    monkeypatch.setenv("DEV_AUTO_LOGIN", "false")
     monkeypatch.setenv("DATABASE_URL", "sqlite:///./tmp_test_meta.db")
     monkeypatch.setenv("DEMO_DATABASE_URL", "sqlite:///./tmp_test_demo.db")
     monkeypatch.setenv("SECRET_KEY", "env_loaded_jwt_secret_key_for_unit_test_0123456789")
@@ -97,6 +98,7 @@ def test_env_example_exists_and_contains_only_placeholders() -> None:
     assert "SECRET_KEY" in kv_pairs
     assert "JWT_ALGORITHM" in kv_pairs
     assert "ACCESS_TOKEN_EXPIRE_MINUTES" in kv_pairs
+    assert kv_pairs.get("DEV_AUTO_LOGIN") == "false"
     assert "ENCRYPTION_KEY" in kv_pairs
     assert "PLACEHOLDER" in kv_pairs["SECRET_KEY"].upper()
     assert "PLACEHOLDER" in kv_pairs["ENCRYPTION_KEY"].upper()

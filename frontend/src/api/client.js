@@ -13,9 +13,32 @@
 
 const TOKEN_STORAGE_KEY = 'agentvaultx_access_token';
 const USER_STORAGE_KEY = 'agentvaultx_session_user';
+export const AUTO_LOGIN_SUPPRESSED_KEY = 'agentvaultx_logout_suppress_auto_login';
 
 let inMemoryToken = null;
 let unauthorizedListeners = new Set();
+
+/**
+ * Check whether automatic development sign-in was suppressed by Logout in this tab.
+ */
+export function isAutoLoginSuppressed() {
+  try {
+    return window.sessionStorage.getItem(AUTO_LOGIN_SUPPRESSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Suppress automatic development sign-in in the current browser tab until the tab is closed.
+ */
+export function suppressAutoLoginForTab() {
+  try {
+    window.sessionStorage.setItem(AUTO_LOGIN_SUPPRESSED_KEY, '1');
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 /**
  * Store JWT token in memory and sessionStorage.
@@ -217,8 +240,9 @@ export async function apiRequest(endpoint, options = {}) {
       ...restOptions,
     });
   } catch {
-    const networkError = new Error('Network error: Unable to reach the AgentVaultX server.');
+    const networkError = new Error('Backend not reachable.');
     networkError.status = 0;
+    networkError.isNetworkError = true;
     throw networkError;
   }
 
@@ -263,6 +287,9 @@ export async function apiRequest(endpoint, options = {}) {
     const apiError = new Error(normalizeApiError(data, response.status));
     apiError.status = response.status;
     apiError.data = data;
+    if (!contentType.includes('application/json') && (response.status === 502 || response.status === 504)) {
+      apiError.isNetworkError = true;
+    }
     throw apiError;
   }
 
@@ -301,6 +328,15 @@ export function buildQueryString(params = {}) {
  */
 export const healthApi = {
   check: () => apiClient.get('/health'),
+};
+
+export const authApi = {
+  methods: () => apiClient.get('/api/auth/methods', { suppress401Redirect: true }),
+  devLogin: () => apiClient.post('/api/auth/dev-login', {}, { suppress401Redirect: true }),
+  login: ({ username, password }) =>
+    apiClient.post('/api/auth/login', { username, password }, { suppress401Redirect: true }),
+  me: () => apiClient.get('/api/auth/me', { suppress401Redirect: true }),
+  logout: () => apiClient.post('/api/auth/logout', {}, { suppress401Redirect: true }),
 };
 
 export const databasesApi = {

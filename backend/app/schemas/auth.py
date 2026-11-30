@@ -54,10 +54,17 @@ class PasskeyLoginVerifyRequest(BaseModel):
 
 
 class AuthConfigResponse(BaseModel):
-    """Public, non-sensitive sign-in capabilities used by the login page."""
+    """Public, non-sensitive sign-in capabilities used by legacy auth config probes."""
 
     passkey_enabled: bool
     password_login_enabled: bool
+
+
+class AuthMethodsResponse(BaseModel):
+    """Public sign-in methods available to the current client."""
+
+    dev_login: bool
+    password: bool
 
 
 class TokenResponse(BaseModel):

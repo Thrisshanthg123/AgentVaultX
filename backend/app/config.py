@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     WEBAUTHN_CHALLENGE_EXPIRE_SECONDS: int = Field(default=120, ge=15, le=600)
     ENROLLMENT_CODE_EXPIRE_MINUTES: int = Field(default=10, ge=1, le=60)
 
+    # Development-only direct loopback sign-in (forbidden outside APP_ENV == "development")
+    DEV_AUTO_LOGIN: bool = Field(default=False)
+
     # Legacy password login disabled by default; kept behind flag for emergency recovery
     PASSWORD_LOGIN_ENABLED: bool = Field(default=False)
 
@@ -92,6 +95,12 @@ class Settings(BaseSettings):
         default=100.0,
         gt=0.0,
         description="Refund amount above which refund-agent UPDATE requires admin approval",
+    )
+    APPROVAL_EXPIRY_MINUTES: int = Field(
+        default=30,
+        ge=1,
+        le=10080,
+        description="Minutes before a pending approval request automatically expires",
     )
 
     CORS_ORIGINS: str = Field(default="http://localhost:5173")
@@ -136,7 +145,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_non_dev_secret_key(self) -> "Settings":
-        """Refuse to start outside development mode if SECRET_KEY or ENCRYPTION_KEY is weak or a placeholder."""
+        """Refuse to start outside development mode if DEV_AUTO_LOGIN is enabled or keys are weak."""
+        if self.DEV_AUTO_LOGIN and self.APP_ENV.strip() != "development":
+            raise ValueError(
+                "Application refuses to start when DEV_AUTO_LOGIN=true while "
+                "APP_ENV is not 'development'."
+            )
+
         env_normalized = self.APP_ENV.strip().lower()
         if env_normalized not in ("development", "dev"):
             lowered_secret = self.SECRET_KEY.lower()

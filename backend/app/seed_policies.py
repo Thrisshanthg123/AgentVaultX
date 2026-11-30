@@ -35,8 +35,8 @@ from app.config import get_settings
 from app.database import Base, get_meta_engine, get_session_factory
 from app.domain_config import SENSITIVE_TABLES
 from app.models import Agent, AuditLog, DatabaseConnection, Policy
+from app.security.api_keys import generate_agent_api_key
 from app.security.encryption import encrypt_connection_url
-from app.security.passwords import hash_password
 from app.utils.db_adapter import detect_database_type
 
 DEMO_CONNECTION_NAME = "delivery-demo"
@@ -54,11 +54,8 @@ class SeedPoliciesSummary:
 
 
 def _generate_agent_api_key() -> tuple[str, str, str]:
-    """Return `(raw_key, key_prefix, argon2_hash)` using CSPRNG entropy."""
-    raw_key = f"avx_{secrets.token_urlsafe(32)}"
-    prefix = raw_key[:16]
-    hashed = hash_password(raw_key)
-    return raw_key, prefix, hashed
+    """Delegate to centralized CSPRNG API key generator (`(raw_key, key_prefix, argon2_hash)`)."""
+    return generate_agent_api_key()
 
 
 def ensure_demo_database_connection(

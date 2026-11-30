@@ -463,6 +463,7 @@ class ApprovalRequest(Base):
         Index("ix_approval_requests_agent_id", "agent_id"),
         Index("ix_approval_requests_status", "status"),
         Index("ix_approval_requests_created_at", "created_at"),
+        Index("ix_approval_requests_expires_at", "expires_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -486,6 +487,10 @@ class ApprovalRequest(Base):
         String(32), nullable=False, default="MEDIUM"
     )
     reason: Mapped[str] = mapped_column(Text, nullable=False)
+    sql_params_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     reviewed_by_user_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

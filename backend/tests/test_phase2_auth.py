@@ -191,6 +191,8 @@ def test_every_protected_route_requires_valid_jwt() -> None:
         ("GET", "/health"),
         ("GET", "/api/health"),
         ("GET", "/api/auth/config"),
+        ("GET", "/api/auth/methods"),
+        ("POST", "/api/auth/dev-login"),
         ("POST", "/api/auth/login"),
         ("POST", "/api/auth/passkey/register/options"),
         ("POST", "/api/auth/passkey/register/verify"),
@@ -209,7 +211,14 @@ def test_every_protected_route_requires_valid_jwt() -> None:
                     continue
                 if (method, route_path) in public_routes:
                     continue
-                target_path = route_path.replace("{database_id}", "1").replace("{policy_id}", "1")
+                target_path = (
+                    route_path.replace("{database_id}", "1")
+                    .replace("{policy_id}", "1")
+                    .replace("{agent_id}", "1")
+                    .replace("{query_id}", "1")
+                    .replace("{audit_id}", "1")
+                    .replace("{approval_id}", "1")
+                )
                 kwargs = {"json": {}} if method in ("POST", "PUT", "PATCH") else {}
                 resp = local_client.request(method, target_path, **kwargs)
                 assert resp.status_code == 401, (

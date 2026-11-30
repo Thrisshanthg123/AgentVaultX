@@ -1,7 +1,6 @@
 import React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout, ProtectedRoute } from './components/Layout';
-import { EnrollPasskeyPage } from './pages/EnrollPasskeyPage';
 import { LoginPage } from './pages/LoginPage';
 import { QueryConsolePage } from './pages/QueryConsolePage';
 import {
@@ -20,7 +19,6 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/enroll" element={<EnrollPasskeyPage />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>

@@ -3,20 +3,28 @@
 from typing import Any, Dict, Optional, Tuple
 
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import User
+from app.models import Agent, User
+from app.security.api_keys import authenticate_agent_by_api_key
 from app.security.jwt import TokenValidationError, decode_access_token, is_token_revoked
 
 bearer_scheme = HTTPBearer(auto_error=False)
+agent_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 UNAUTHORIZED_EXCEPTION = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,
     detail="Invalid or expired authentication token",
     headers={"WWW-Authenticate": "Bearer"},
+)
+
+AGENT_UNAUTHORIZED_EXCEPTION = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="Invalid, inactive, or revoked agent API key",
+    headers={"WWW-Authenticate": "ApiKey"},
 )
 
 
@@ -70,3 +78,32 @@ def require_admin(current_user: User = Depends(get_current_user)) -> User:
             detail="Admin privileges required",
         )
     return current_user
+
+
+def get_current_agent(
+    x_api_key: Optional[str] = Depends(agent_api_key_header),
+    bearer_credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> Agent:
+    """Identify an active, non-revoked Agent from X-API-Key or Bearer API key.
+
+    Rejects missing, unknown, wrong, revoked, or inactive agent keys with one generic 401.
+    """
+    header_key = x_api_key.strip() if isinstance(x_api_key, str) and x_api_key.strip() else None
+    bearer_key: Optional[str] = None
+    if (
+        bearer_credentials is not None
+        and bearer_credentials.scheme
+        and bearer_credentials.scheme.lower() == "bearer"
+        and bearer_credentials.credentials
+    ):
+        bearer_key = bearer_credentials.credentials.strip()
+
+    if header_key and bearer_key and header_key != bearer_key:
+        raise AGENT_UNAUTHORIZED_EXCEPTION
+
+    resolved_key = header_key or bearer_key
+    agent = authenticate_agent_by_api_key(db, resolved_key)
+    if agent is None:
+        raise AGENT_UNAUTHORIZED_EXCEPTION
+    return agent

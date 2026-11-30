@@ -1,6 +1,14 @@
 """Security, password hashing, JWT, rate limiting, and dependency exports."""
 
+from app.security.api_keys import (
+    API_KEY_LOOKUP_PREFIX_LENGTH,
+    API_KEY_SCHEME_PREFIX,
+    authenticate_agent_by_api_key,
+    generate_agent_api_key,
+)
 from app.security.dependencies import (
+    AGENT_UNAUTHORIZED_EXCEPTION,
+    get_current_agent,
     get_current_user,
     get_current_user_and_claims,
     require_admin,
@@ -57,7 +65,11 @@ from app.security.sql_validator import (
 )
 
 __all__ = [
+    "AGENT_UNAUTHORIZED_EXCEPTION",
     "ALLOWED_OPERATIONS",
+    "API_KEY_LOOKUP_PREFIX_LENGTH",
+    "API_KEY_SCHEME_PREFIX",
+    "authenticate_agent_by_api_key",
     "CRITICAL_RISK_MIN_SCORE",
     "DECISION_ALLOW",
     "DECISION_BLOCK",
@@ -87,6 +99,8 @@ __all__ = [
     "encrypt_connection_url",
     "evaluate_agent_query_policy",
     "evaluate_policy",
+    "generate_agent_api_key",
+    "get_current_agent",
     "get_current_user",
     "get_current_user_and_claims",
     "hash_password",

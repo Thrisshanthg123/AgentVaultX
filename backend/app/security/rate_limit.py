@@ -15,6 +15,11 @@ def get_auth_rate_limit() -> str:
     return get_settings().RATE_LIMIT_AUTH
 
 
+def get_default_rate_limit() -> str:
+    """Dynamic rate limit string for agent query evaluation and API endpoints from Settings."""
+    return get_settings().RATE_LIMIT_DEFAULT
+
+
 limiter = Limiter(key_func=get_remote_address)
 
 # Fallback tracker for repeated failures against unknown usernames so lockout

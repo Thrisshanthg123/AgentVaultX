@@ -6,15 +6,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@simplewebauthn/browser', () => ({
-  browserSupportsWebAuthn: vi.fn(() => true),
-  startAuthentication: vi.fn(),
-  startRegistration: vi.fn(),
-}));
-
-import { startAuthentication } from '@simplewebauthn/browser';
 import App from '../App';
 import {
+  AUTO_LOGIN_SUPPRESSED_KEY,
   apiClient,
   clearAuthSession,
   getAuthToken,
@@ -74,22 +68,35 @@ function seedAuthenticatedAdmin() {
   return validJwt;
 }
 
-describe('AgentVaultX Frontend Suite: Auth Guard, Shared Components, Databases, Policies & Settings', () => {
+describe('AgentVaultX Frontend Suite: Auth Guard, Dev Login, Shared Components, Databases, Policies & Settings', () => {
   beforeEach(() => {
     clearAuthSession();
+    window.sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
   // -------------------------------------------------------------------------
-  // 1. Auth Guard, Passkey Login, Logout & Static Source Security Checks
+  // 1. Auth Guard, Dev Auto-Login, Logout Suppression, Password Form & Security Scans
   // -------------------------------------------------------------------------
 
-  it('redirects unauthenticated access to /login across protected routes', async () => {
-    for (const protectedPath of ['/databases', '/policies', '/settings', '/dashboard']) {
+  it('redirects /dashboard (and other protected routes) without a token to /login and removes /enroll & passkey UI', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url === '/api/auth/methods') {
+        return jsonResponse({ dev_login: false, password: false });
+      }
+      throw new Error(`Unexpected endpoint called: ${url}`);
+    });
+
+    for (const protectedPath of ['/dashboard', '/databases', '/policies', '/settings', '/enroll']) {
       const { unmount } = renderWithRouter([protectedPath]);
       expect(
         await screen.findByRole('heading', { name: /Administrator Sign In/i })
       ).toBeInTheDocument();
+      expect(await screen.findByTestId('signin-disabled-notice')).toHaveTextContent(
+        /Sign-in is disabled/i
+      );
+      expect(screen.queryByRole('button', { name: /passkey/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /enroll/i })).not.toBeInTheDocument();
       expect(getAuthToken()).toBeNull();
       unmount();
     }
@@ -98,22 +105,33 @@ describe('AgentVaultX Frontend Suite: Auth Guard, Shared Components, Databases, 
   it('clears expired or /api/auth/me-rejected tokens and redirects to /login', async () => {
     // Expired exp claim
     setAuthToken(buildJwtWithExp(Math.floor(Date.now() / 1000) - 120));
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const { unmount } = renderWithRouter(['/databases']);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url === '/api/auth/methods') {
+        return jsonResponse({ dev_login: false, password: false });
+      }
+      throw new Error(`Unexpected endpoint called: ${url}`);
+    });
+    const { unmount } = renderWithRouter(['/dashboard']);
 
     expect(
       await screen.findByRole('heading', { name: /Administrator Sign In/i })
     ).toBeInTheDocument();
     expect(getAuthToken()).toBeNull();
     expect(window.sessionStorage.getItem('agentvaultx_access_token')).toBeNull();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalledWith('/api/auth/me', expect.anything());
     unmount();
 
     // Non-expired token rejected by GET /api/auth/me (401)
     seedAuthenticatedAdmin();
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      jsonResponse({ detail: 'Invalid or expired authentication token' }, 401)
-    );
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url === '/api/auth/me') {
+        return jsonResponse({ detail: 'Invalid or expired authentication token' }, 401);
+      }
+      if (url === '/api/auth/methods') {
+        return jsonResponse({ dev_login: false, password: false });
+      }
+      throw new Error(`Unexpected endpoint called: ${url}`);
+    });
 
     renderWithRouter(['/policies']);
     expect(
@@ -122,20 +140,20 @@ describe('AgentVaultX Frontend Suite: Auth Guard, Shared Components, Databases, 
     expect(getAuthToken()).toBeNull();
   });
 
-  it('authenticates via passkey ONLY when GET /api/auth/me succeeds and clears session on logout', async () => {
+  it('auto signs in ONLY when methods say dev_login is true, confirms via /api/auth/me, goes to dashboard, and stops auto sign-in after Logout', async () => {
     const user = userEvent.setup();
-    startAuthentication.mockResolvedValueOnce({
-      id: 'cred-1',
-      rawId: 'cred-1',
-      type: 'public-key',
-      response: {},
-    });
+    const calledEndpoints = [];
+    let devLoginCount = 0;
 
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (url === '/api/auth/passkey/login/options') {
-        return jsonResponse({ challenge_id: 'chal-12345678', options: { challenge: 'abc' } });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
+      const method = options.method || 'GET';
+      calledEndpoints.push(`${method} ${url}`);
+
+      if (url === '/api/auth/methods') {
+        return jsonResponse({ dev_login: true, password: false });
       }
-      if (url === '/api/auth/passkey/login/verify') {
+      if (method === 'POST' && url === '/api/auth/dev-login') {
+        devLoginCount += 1;
         return jsonResponse({
           access_token: buildJwtWithExp(Math.floor(Date.now() / 1000) + 3600),
           token_type: 'bearer',
@@ -145,27 +163,119 @@ describe('AgentVaultX Frontend Suite: Auth Guard, Shared Components, Databases, 
       if (url === '/api/auth/me') {
         return jsonResponse(ADMIN_PROFILE);
       }
-      if (url === '/api/auth/logout') {
+      if (method === 'POST' && url === '/api/auth/logout') {
         return jsonResponse({ message: 'Successfully logged out' });
       }
-      throw new Error(`Unexpected endpoint called: ${url}`);
+      throw new Error(`Unexpected endpoint called: ${method} ${url}`);
     });
 
     renderWithRouter(['/login']);
-    await user.click(screen.getByRole('button', { name: /Sign in with passkey/i }));
 
+    // Automatically signs in via POST /api/auth/dev-login, verifies GET /api/auth/me, and lands on /dashboard
     expect(await screen.findByTestId('sidebar-username')).toHaveTextContent('vault_admin');
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(devLoginCount).toBe(1);
     expect(window.sessionStorage.getItem('agentvaultx_access_token')).toBeTruthy();
     expect(window.localStorage.getItem('agentvaultx_access_token')).toBeNull();
 
+    // Clicking Logout sets sessionStorage suppression flag, clears JWT, and stops automatic sign-in
     await user.click(screen.getByRole('button', { name: /Logout/i }));
+
     await waitFor(() => {
       expect(getAuthToken()).toBeNull();
       expect(window.sessionStorage.getItem('agentvaultx_access_token')).toBeNull();
+      expect(window.sessionStorage.getItem(AUTO_LOGIN_SUPPRESSED_KEY)).toBe('1');
     });
+
     expect(
       await screen.findByRole('heading', { name: /Administrator Sign In/i })
     ).toBeInTheDocument();
+    const manualSignInBtn = await screen.findByRole('button', { name: /^Sign in$/i });
+    expect(manualSignInBtn).toBeInTheDocument();
+    // Auto sign-in did NOT fire again after Logout
+    expect(devLoginCount).toBe(1);
+
+    // Clicking the manual "Sign in" button invokes POST /api/auth/dev-login on demand
+    await user.click(manualSignInBtn);
+    expect(await screen.findByTestId('sidebar-username')).toHaveTextContent('vault_admin');
+    expect(devLoginCount).toBe(2);
+  });
+
+  it('shows the password form ONLY when dev_login is false and password is true, with empty fields and proper autoComplete', async () => {
+    const user = userEvent.setup();
+    const calledUrls = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
+      const method = options.method || 'GET';
+      calledUrls.push(`${method} ${url}`);
+
+      if (url === '/api/auth/methods') {
+        return jsonResponse({ dev_login: false, password: true });
+      }
+      if (method === 'POST' && url === '/api/auth/login') {
+        return jsonResponse({
+          access_token: buildJwtWithExp(Math.floor(Date.now() / 1000) + 3600),
+          token_type: 'bearer',
+          expires_in: 3600,
+        });
+      }
+      if (url === '/api/auth/me') {
+        return jsonResponse(ADMIN_PROFILE);
+      }
+      throw new Error(`Unexpected endpoint called: ${method} ${url}`);
+    });
+
+    renderWithRouter(['/login']);
+
+    const usernameInput = await screen.findByPlaceholderText('Username');
+    const passwordInput = screen.getByPlaceholderText('Password');
+
+    expect(usernameInput).toHaveValue('');
+    expect(passwordInput).toHaveValue('');
+    expect(usernameInput).toHaveAttribute('autocomplete', 'username');
+    expect(passwordInput).toHaveAttribute('autocomplete', 'current-password');
+    expect(calledUrls).not.toContain('POST /api/auth/dev-login');
+
+    const dynamicUser = ['op', 'erator'].join('_');
+    const dynamicPass = ['runtime', 'test', 'secret', '99'].join('-');
+    await user.type(usernameInput, dynamicUser);
+    await user.type(passwordInput, dynamicPass);
+    await user.click(screen.getByRole('button', { name: /^Sign in$/i }));
+
+    expect(await screen.findByTestId('sidebar-username')).toHaveTextContent('vault_admin');
+    expect(calledUrls).toContain('POST /api/auth/login');
+    expect(calledUrls).toContain('GET /api/auth/me');
+  });
+
+  it('shows clear readable errors when backend is not reachable or dev sign-in is refused (never raw errors)', async () => {
+    // 1. Backend not reachable
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const { unmount } = renderWithRouter(['/login']);
+
+    const netAlert = await screen.findByRole('alert');
+    expect(netAlert).toHaveTextContent(/backend not reachable/i);
+    unmount();
+
+    // 2. Dev sign-in refused (e.g. 404 or 500 with raw traceback)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
+      const method = options.method || 'GET';
+      if (url === '/api/auth/methods') {
+        return jsonResponse({ dev_login: true, password: false });
+      }
+      if (method === 'POST' && url === '/api/auth/dev-login') {
+        return jsonResponse(
+          { detail: 'Traceback (most recent call last): File "auth.py"' },
+          403
+        );
+      }
+      throw new Error(`Unexpected endpoint called: ${method} ${url}`);
+    });
+
+    renderWithRouter(['/login']);
+    const refusedAlert = await screen.findByRole('alert');
+    expect(refusedAlert).toHaveTextContent(/Development sign-in was refused/i);
+    expect(refusedAlert).not.toHaveTextContent(/Traceback/i);
+    expect(getAuthToken()).toBeNull();
   });
 
   it('API client attaches Bearer JWT, sanitizes stack traces, and clears session on 401', async () => {
@@ -193,7 +303,7 @@ describe('AgentVaultX Frontend Suite: Auth Guard, Shared Components, Databases, 
     expect(getAuthToken()).toBeNull();
   });
 
-  it('verifies zero hardcoded credentials, localStorage writes, or non-existent API calls in frontend/src', () => {
+  it('verifies zero hardcoded credentials, localStorage writes, passkey UI, or /enroll routes in frontend/src', () => {
     const srcRoot = path.resolve(process.cwd(), 'src');
     const sourceFiles = [];
 
@@ -221,7 +331,9 @@ describe('AgentVaultX Frontend Suite: Auth Guard, Shared Components, Databases, 
       new RegExp(['default', 'login'].join('\\s+'), 'i'),
       new RegExp(['skip', 'Auth'].join(''), 'i'),
       new RegExp(['mock', 'Auth'].join(''), 'i'),
-      new RegExp('autoComplete=["\'](?:user' + 'name|current-pass' + 'word|on)["\']', 'i'),
+      new RegExp(['@simplewebauthn', '/browser'].join(''), 'i'),
+      new RegExp(['/enroll'].join(''), 'i'),
+      new RegExp(['Sign in with ', 'passkey'].join(''), 'i'),
       new RegExp('@(?:gmail|yahoo|outlook|hotmail|agentvaultx)\\.', 'i'),
     ];
 
