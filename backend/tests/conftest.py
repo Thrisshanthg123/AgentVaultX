@@ -49,6 +49,8 @@ def temp_db_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("DEV_AUTO_LOGIN", "false")
     monkeypatch.setenv("APPROVAL_EXPIRY_MINUTES", "30")
+    monkeypatch.setenv("SANDBOX_TEMP_DIR", str(tmp_path / "sandbox_tmp"))
+    monkeypatch.setenv("SANDBOX_TIMEOUT_SECONDS", "5")
     monkeypatch.setenv("KEEP_SIGNED_IN_DAYS", "7")
     # Emergency password login is OFF by default in production; tests that exercise the
     # legacy path run with it enabled, and a dedicated test asserts the disabled behavior.

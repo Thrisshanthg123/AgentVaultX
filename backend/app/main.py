@@ -16,10 +16,12 @@ from app.routes import (
     approvals_router,
     audit_logs_router,
     auth_router,
+    dashboard_router,
     databases_router,
     health_router,
     policies_router,
     queries_router,
+    sandbox_router,
 )
 from app.security.rate_limit import limiter
 
@@ -95,6 +97,8 @@ def create_app() -> FastAPI:
     application.include_router(queries_router)
     application.include_router(approvals_router)
     application.include_router(audit_logs_router)
+    application.include_router(sandbox_router)
+    application.include_router(dashboard_router)
     return application
 
 

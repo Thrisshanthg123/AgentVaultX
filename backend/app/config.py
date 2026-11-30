@@ -143,6 +143,21 @@ class Settings(BaseSettings):
             raise ValueError("Wildcard '*' is not allowed in CORS_ORIGINS")
         return value
 
+    @field_validator("SANDBOX_TEMP_DIR")
+    @classmethod
+    def validate_sandbox_temp_dir(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or "\x00" in cleaned:
+            raise ValueError("SANDBOX_TEMP_DIR must be a valid non-empty directory path")
+        if cleaned.startswith("\\\\") or cleaned.startswith("//"):
+            raise ValueError("UNC network paths are forbidden for SANDBOX_TEMP_DIR")
+        normalized_parts = [
+            seg for seg in cleaned.replace("\\", "/").split("/") if seg
+        ]
+        if ".." in normalized_parts:
+            raise ValueError("Path traversal ('..') is forbidden in SANDBOX_TEMP_DIR")
+        return cleaned
+
     @model_validator(mode="after")
     def validate_non_dev_secret_key(self) -> "Settings":
         """Refuse to start outside development mode if DEV_AUTO_LOGIN is enabled or keys are weak."""

@@ -218,6 +218,7 @@ def test_every_protected_route_requires_valid_jwt() -> None:
                     .replace("{query_id}", "1")
                     .replace("{audit_id}", "1")
                     .replace("{approval_id}", "1")
+                    .replace("{session_id}", "1")
                 )
                 kwargs = {"json": {}} if method in ("POST", "PUT", "PATCH") else {}
                 resp = local_client.request(method, target_path, **kwargs)

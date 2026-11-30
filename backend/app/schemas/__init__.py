@@ -23,6 +23,15 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
+from app.schemas.dashboard import (
+    ActivityBucket,
+    DashboardActivityResponse,
+    DashboardSecurityEventsResponse,
+    DashboardStatsResponse,
+    RecentActivityItem,
+    SecurityEventItem,
+    TopAgentMetric,
+)
 from app.schemas.policy import (
     PolicyCreate,
     PolicyListResponse,
@@ -37,6 +46,11 @@ from app.schemas.query import (
     QueryRequestResponse,
     TriggeredRiskRuleSchema,
 )
+from app.schemas.sandbox import (
+    SandboxSessionListResponse,
+    SandboxSessionResponse,
+    SandboxSimulateRequest,
+)
 
 
 class HealthResponse(BaseModel):
@@ -50,6 +64,7 @@ class HealthResponse(BaseModel):
 
 
 __all__ = [
+    "ActivityBucket",
     "AgentCreate",
     "AgentCreatedResponse",
     "AgentListResponse",
@@ -62,6 +77,9 @@ __all__ = [
     "AuditLogListResponse",
     "AuditLogResponse",
     "AuthMethodsResponse",
+    "DashboardActivityResponse",
+    "DashboardSecurityEventsResponse",
+    "DashboardStatsResponse",
     "HealthResponse",
     "LoginRequest",
     "LogoutResponse",
@@ -73,7 +91,13 @@ __all__ = [
     "QueryEvaluateResponse",
     "QueryRequestListResponse",
     "QueryRequestResponse",
+    "RecentActivityItem",
+    "SandboxSessionListResponse",
+    "SandboxSessionResponse",
+    "SandboxSimulateRequest",
+    "SecurityEventItem",
     "TokenResponse",
+    "TopAgentMetric",
     "TriggeredRiskRuleSchema",
     "UserResponse",
 ]
